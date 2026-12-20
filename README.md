@@ -37,3 +37,8 @@ Duszek patrzy na plik `~/.claude/duszek_busy`. Dodaj do `~/.claude/settings.json
 ```
 
 Błędy zapisują się w `~/.claude/duszek.log`.
+
+## Autorzy
+
+- [maks2920x-jpg](https://github.com/maks2920x-jpg) – twórca
+- [FoczkaDev](https://github.com/FoczkaDev) – pomaga przy projekcie
