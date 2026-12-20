@@ -7,11 +7,17 @@ Są dwie wersje:
 | Plik | Co ma | Czego potrzebuje |
 |------|-------|------------------|
 | `duszek_lite.pyw` | sam stworek: animacje, okna, monitory, laptop przy Claude Code | Python 3 z tkinterem (standardowa instalacja), nic więcej |
-| `duszek.pyw` | to co Lite + AI: czat, głos, słuchanie, sterowanie komputerem | Python 3.10, Ollama z modelem `mimo-v2.6:9b`, `pip install pyttsx3 pyautogui sounddevice faster-whisper numpy pywin32`, opcjonalnie VoiceStudio do głosu |
+| `clawd.pyw` | to co Lite + AI: czat, głos, słuchanie, sterowanie komputerem | Python 3.10, Ollama z modelem `mimo-v2.6:9b`, `pip install pyttsx3 pyautogui sounddevice faster-whisper numpy pywin32`, opcjonalnie VoiceStudio do głosu |
 
 ## Uruchomienie
 
 Dwuklik na wybrany plik `.pyw`. Autostart: skrót do pliku w `shell:startup`.
+
+### Clawd.exe (najłatwiej)
+
+Pobierz `Clawd.exe` z [Releases](https://github.com/maks2920x-jpg/duszek/releases), utwórz **własny, pusty folder** (np. `Clawd`), wsadź do niego exe i uruchom. Przy pierwszym starcie pobierze `clawd.pyw` z tego repozytorium, a potem go odpali (potrzebny Python 3.10 z tkinterem). Jeśli exe leży w Pulpicie, Pobranych albo w folderze z innymi plikami, poprosi o przeniesienie do osobnego folderu. Adres pobierania można zmienić plikiem `clawd.url` obok exe. Exe budujesz sam przez `build.ps1` z `launcher.cs` (kompilator C# jest wbudowany w Windows).
+
+Przy pierwszym uruchomieniu pojawia się okno ustawień: język (polski / angielski), skórka (Clawd / Wizard) i głośność efektów dźwiękowych. Zmienisz je potem w menu prawego przycisku → „Ustawienia…”; zapisują się w folderze `ustawienia`.
 
 ## Sterowanie
 
