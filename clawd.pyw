@@ -99,6 +99,7 @@ assert len(stack(body(), LEGS[0], 3)) == len(stack(body(squash=True), LEGS[0])) 
 
 S = 6  # rozmiar piksela
 W, H = 14 * S, 15 * S  # 15 wierszy: 10 na duszka + miejsce na znak zapytania nad głową
+PAD = 100  # przezroczysty zapas wokół duszka na zwis, plask i konfetti; stały, bo przy zmianie rozmiaru okna Windows mignie czernią
 KEY = "#ff00fe"  # kolor przezroczysty
 COL = {"X": "#d97757", "K": "#1a1a1a", "L": "#a8a8a8", "D": "#b8613f", "G": "#8ab4f8", "H": "#d4e6ff", "B": "#6f6f6f",
        "N": "#5a5a5a", "Q": "#e8683a",  # N = szary duszek w kłopocie, Q = pomarańczowy znak zapytania
@@ -540,7 +541,7 @@ root.overrideredirect(True)
 root.configure(bg=KEY)  # odsłonięte fragmenty okna (przy zmianie rozmiaru) są przezroczyste, a nie czarne
 root.attributes("-topmost", True, "-transparentcolor", KEY)
 root.report_callback_exception = lambda *e: log_error(*e, "okno")  # błędy w obsłudze myszy/klawiszy
-c = tk.Canvas(root, width=W, height=H, bg=KEY, highlightthickness=0)
+c = tk.Canvas(root, width=W + 2 * PAD, height=H + 2 * PAD, bg=KEY, highlightthickness=0)
 c.pack()
 
 x, y, vx, vy = random.randint(wa.l, wa.r - W), wa.b - H, 0, 0
@@ -679,14 +680,14 @@ def draw(rows, back=0.0):
     z = asleep and mode not in ("air", "drag")
     ang = hang_ang if mode == "drag" and hang_grab else 0.0  # wahadło: obrót wokół punktu chwytu (kursora)
     sp = tuple(splat) if splat else None
-    frame = ("".join(map("".join, rows)), z and (step // 8) % 3, round(math.degrees(ang), 1), M_cur, sp,
+    frame = ("".join(map("".join, rows)), z and (step // 8) % 3, round(math.degrees(ang), 1), sp,
              round(sq * H), round(lean * H), round(bob), outfit["color"])
     if frame == last_frame and not confetti:  # ta sama klatka -> nie przerysowuj (oszczędza CPU)
         return
     last_frame = frame
     c.delete("all")
     oy = (H // S - len(rows)) * S  # krótsze klatki (10 wierszy) przylegają do dołu okna
-    m = M_cur  # zapas na zwis: cała zawartość przesunięta o m
+    m = PAD
     if ang == 0:
         sx, sy, tilt = sq ** -.6, sq, lean  # niższy = szerszy
         ax, ay = m + W / 2, m + H - bob  # punkt, względem którego się spłaszcza
@@ -1824,7 +1825,6 @@ def tween():
     root.after(30, tick)
 
 hang_grab, hang_ang, hang_v, last_cx, last_cv = False, 0.0, 0.0, None, 0.0  # wahadło: chwyt przy boku, kąt (rad), prędkość
-M_HANG, M_BASE, M_cur = 100, 32, 0  # zapas okna wokół duszka: podczas zwisu (żeby obrócony nie został ucięty) i na co dzień (przechył, podskok)
 
 def hang_step():
     """Duszek zwisa z punktu chwytu: środek ciężkości dąży pod chwyt, a ruch myszy go kołysze."""
@@ -1845,13 +1845,9 @@ def hang_step():
 geo_last = None
 
 def place_root(px, py):
-    """Ustawia okno; podczas zwisu dodaje zapas dookoła, a sprite zostaje w tym samym miejscu na ekranie."""
-    global M_cur, geo_last
-    want = M_HANG if (mode == "drag" and hang_grab) or party_t or confetti or splat else M_BASE  # zapas też na lecące konfetti i na rozpłaszczanie
-    if want != M_cur:
-        M_cur = want
-        c.config(width=W + 2 * M_cur, height=H + 2 * M_cur)
-    geo = f"+{px - M_cur}+{py - M_cur}"
+    """Ustawia okno tak, żeby sprite stał w punkcie (px, py) ekranu."""
+    global geo_last
+    geo = f"+{px - PAD}+{py - PAD}"
     if geo != geo_last:  # przesuwanie okna tylko gdy naprawdę się zmieniło (mniej migania)
         root.geometry(geo)
         geo_last = geo
@@ -1926,7 +1922,7 @@ def party_pose():
 
 def press(e):
     global mode, grab, trail, perch, hang_grab, hang_ang, hang_v, last_cx, last_cv
-    mode, grab, perch = "drag", (e.x - M_cur, e.y - M_cur), None
+    mode, grab, perch = "drag", (e.x - PAD, e.y - PAD), None
     sfx("grab")
     hang_grab = not W * 0.3 <= grab[0] <= W * 0.7  # chwyt blisko boku -> zwisa
     hang_ang = hang_v = last_cv = 0.0
