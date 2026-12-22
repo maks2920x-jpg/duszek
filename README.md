@@ -1,5 +1,7 @@
 # Clawd (Duszek)
 
+![Clawd w różnych strojach: chodzi, tańczy, skacze, czaruje, pracuje przy laptopie, śpi, strzela konfetti i pokazuje znak zapytania](img/clawd.gif)
+
 Pomarańczowy pikselowy stworek na pulpit Windows. Chodzi po ekranie i po wszystkich monitorach, siada na górnych krawędziach okien i jeździ razem z nimi. Można go rzucać myszką. Kiedy pracuje Claude Code, siada bokiem i stuka w laptopa.
 
 Ma też AI: czat, głos, słuchanie i sterowanie komputerem.
@@ -23,6 +25,10 @@ Przy pierwszym uruchomieniu pojawia się okno ustawień: język (polski / angiel
 ## Ubrania
 
 Prawy przycisk na Clawdzie → „Ubranie i ustawienia…”. Strzałkami `<` `>` wybierasz rzecz, a Clawd od razu się przebiera. Przycisk „Losuj strój” dobiera wszystko losowo.
+
+<img src="img/garderoba.png" alt="Okno ustawień z garderobą, na nim stoi niebieski Clawd w koronie, okularach i szaliku" width="300">
+
+![Wszystkie ubrania i kolory Clawda](img/ubrania.png)
 
 | Miejsce | Do wyboru |
 |---------|-----------|
