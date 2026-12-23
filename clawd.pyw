@@ -43,59 +43,22 @@ sys.excepthook = log_error
 threading.excepthook = lambda a: log_error(a.exc_type, a.exc_value, a.exc_traceback, f"wątek {a.thread.name}")
 
 # ---------- wygląd ----------
-ARM = {"side": [(3, 0), (3, 1), (4, 0), (4, 1)], "up": [(0, 0), (1, 0), (1, 1)], "down": [(4, 1), (5, 1)]}
+LEG_HOME, LEG_IN, LEG_WIDE = (2, 4, 9, 11), (3, 5, 8, 10), (1, 4, 9, 12)  # kolumny czterech nóg: zwykle, bliżej środka, w rozkroku
+LEG_SIDE = ((4, 5), (6, 8), (9, 11), (12, 13))  # nogi widziane z boku, przy laptopie
 
-def body(look=0, arms=("side", "side"), eyes=True, mouth=False, squash=False):
-    """Tułów 14x7 (6 wierszy przy squash): look -1/0/1 = kierunek oczu, arms = (lewa, prawa)."""
-    g = [list("..XXXXXXXXXX..") for _ in range(7)]
-    if eyes:
-        for j in (2, 3):
-            g[j][3 + look] = g[j][10 + look] = "K"
-    else:  # zamknięte oczy: kreski
-        g[3][3:5] = g[3][9:11] = "KK"
-    for right, a in enumerate(arms):
-        for j, i in ARM[a]:
-            g[j][13 - i if right else i] = "X"
-    if mouth:
-        g[5][6:8] = "KK"
-    if squash:  # spłaszczony: niższy i szerszy
-        g = [g[0]] + g[2:]
-        for r in g:
-            r[1] = "X" if r[2] == "X" else r[1]
-            r[12] = "X" if r[11] == "X" else r[12]
-    return g
+def blocks(rows):
+    """Łączy kratki tego samego koloru w prostokąty (x0, y0, x1, y1, znak), żeby było mniej do rysowania."""
+    out = []
+    for j, row in enumerate(rows):
+        for m in re.finditer(r"([^.])\1*", row):
+            above = next((k for k, o in enumerate(out) if (o[0], o[2], o[3], o[4]) == (m.start(), m.end(), j, m[1])), None)
+            if above is None:
+                out.append((m.start(), j, m.end(), j + 1, m[1]))
+            else:
+                out[above] = (*out[above][:3], j + 1, m[1])
+    return out
 
-def stack(top, legs, n_legs=2):
-    """Składa klatkę 14x10: tułów/poza na górze, nogi na dole (n_legs=3 to podskok, 0 = legs to gotowa lista wierszy)."""
-    rows = [list(r) for r in top] + ([list(legs)] * n_legs if n_legs else [list(r) for r in legs])
-    return [list("." * 14)] * (10 - len(rows)) + rows
-
-LEGS = ["..X.X....X.X..", "...X.X..X.X..."]
-SPREAD = ".X..X....X..X."
-
-def walk_legs(d):
-    """Krok w 4 fazach: para nóg idzie w górę i do przodu, staje, potem druga para."""
-    k = (step // 2) % 4
-    pairs = [(2, 9), (4, 11)]
-    mv = pairs[k // 2]
-    ahead = {max(2, min(i + d, 11)) for i in mv}
-    still = set(pairs[1 - k // 2])
-    return ["".join("X" if i in legs else "." for i in range(14)) for legs in (still | ahead, still | (ahead if k % 2 else set()))]
-SIDE = [  # siedzi bokiem przy laptopie (G = świecący ekran, L/B = klawiatura, D = cień boku)
-    "..............",
-    "....XXXXXXXXD.",
-    "....XXXXXXXXD.",
-    "....XKXXKXXXD.",
-    "....XKXXKXXXD.",
-    "G...XXXXXXXXD.",
-    "G...XXXXXXXXD.",
-    ".G..XXXXXXXXD.",
-    ".BLLLXXXXXXXD.",
-    "....X.XX.XX.D.",
-]
-assert all(len(r) == 14 for r in LEGS + [SPREAD] + SIDE) and len(SIDE) == 10
-assert all(len(r) == 14 for r in body(1, ("up", "down"), squash=True) + body(-1, mouth=True, eyes=False))
-assert len(stack(body(), LEGS[0], 3)) == len(stack(body(squash=True), LEGS[0])) == 10
+assert blocks(["XX.K", "XX.."]) == [(0, 0, 2, 2, "X"), (3, 0, 4, 1, "K")]
 
 S = 6  # rozmiar piksela
 W, H = 14 * S, 15 * S  # 15 wierszy: 10 na duszka + miejsce na znak zapytania nad głową
@@ -146,11 +109,11 @@ if not isinstance(_worn, dict):  # ustawienia sprzed garderoby: skórka Wizard =
     _worn = {"head": "wizard", "hand": "wand"} if cfg.get("skin") == "wizard" else {}
 outfit = {k: _worn.get(k) if _worn.get(k) in items else next(iter(items)) for k, (_, _, items) in WEAR.items()}
 
-def paint():
-    COL["X"], COL["D"] = FUR[outfit["color"]]
+def rgb(h):
+    return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
 
-paint()
-ZGLYPH = ["XXXXX", "...X.", "..X..", ".X...", "XXXXX"]
+fur = rgb(FUR[outfit["color"]][0]) + rgb(FUR[outfit["color"]][1])  # aktualny kolor ciała i cienia; płynnie dąży do wybranego
+Z_ART = blocks(["XXXXX", "...X.", "..X..", ".X...", "XXXXX"])
 HATS = {  # (wiersze, ile ostatnich wierszy zachodzi na głowę); reszta stoi nad nią, najwyżej 5 wierszy
     "wizard": (["......VV......", ".....VVVV.....", "....VVYVVV....", "....VVVVVV....", ".VVVVVVVVVVVV."], 0),
     "crown": (["...Y..YY..Y...", "...YYYYYYYY...", "...YRYTTYRY..."], 0),
@@ -162,6 +125,8 @@ HATS = {  # (wiersze, ile ostatnich wierszy zachodzi na głowę); reszta stoi na
 }
 assert set(HATS) == set(WEAR["head"][2]) - {"none"} and set(FUR) == set(WEAR["color"][2])
 assert all(len(r) == 14 and set(r) <= set(COL) | {"."} for rows, _ in HATS.values() for r in rows) and all(len(r) - n <= 5 for r, n in HATS.values())
+
+HAT_ART = {k: (blocks(rows), len(rows)) for k, (rows, _) in HATS.items()}
 
 def T(k):
     return TXT[lang][k]
@@ -322,121 +287,249 @@ def save_cfg():
     os.makedirs(os.path.dirname(CFG), exist_ok=True)
     json.dump({"lang": lang, "outfit": outfit, "sound": sound_on, "volume": volume}, open(CFG, "w", encoding="utf-8"))
 
-NIGHTCAP = ["...CCCCCC.....", "..CCCCCWCCCC..", ".CCWCCCCCCCWC.", "CCFFFFFFFFFF.."]  # niebieska czapka do spania: białe kropki, jasne rondo, po lewej zwisa ogon z pomponem (dorysowywany niżej)
+NIGHTCAP = ["...CCCCCC.....", "..CCCCCWCCCC..", ".CCWCCCCCCCWC.", "CCFFFFFFFFFF.."]  # niebieska czapka do spania: białe kropki, jasne rondo, po lewej zwisa ogon z pomponem
+NIGHTCAP_ART = (blocks(NIGHTCAP), len(NIGHTCAP))
 
-def dress(rows):
-    """Ubiera klatkę: dopełnia ją do 15 wierszy i dorysowuje pelerynę, szalik/muszkę, okulary, nakrycie głowy i rzecz w łapce."""
-    rows = [list("." * 14) for _ in range(H // S - len(rows))] + [list(r) for r in rows]
-    t = next(j for j, r in enumerate(rows) if any(ch in "XN" for ch in r[4:10]))  # czubek głowy
-    fur = "N" if rows[t][6] == "N" else "X"
-    side = rows[t][12] == "D"  # bokiem, przy laptopie
-    b = t - (not side and rows[t][1] == fur)  # wiersz 0 ciała; spłaszczonemu ciału brakuje jednego wiersza
-    off = 1 if side else 0  # przy laptopie głowa jest przesunięta
-    d = -1 if side or dx < 0 else 1  # przód duszka
-    moving, wind = mode == "air" or walking, (step // 2) % 2
+art = {}  # aktualne ułożenie części ciała; goals() mówi, dokąd mają dojść, settle() płynnie je tam prowadzi
+SOFT = dict(armL=.03, armR=.03, leg0=.03, leg1=.03, leg2=.03, leg3=.03, up0=.03, up1=.03, tap=.03, eyes=.025, mouth=.03,
+            look=.06, side=.07, sleep=.12, flow=.09, face=.07, help=.07, cone=.06)  # czas dochodzenia w sekundach (reszta .045)
 
-    def put(j, i, ch, over=None):
-        if 0 <= j < len(rows) and 0 <= i < 14 and (over is None or rows[j][i] in over):
-            rows[j][i] = ch
+def goals(tt):
+    """Docelowe ułożenie części ciała w chwili tt (w krokach). Łapki: -1 w dół, 0 na boki, 1 w górę; reszta zwykle 0..1."""
+    osc = lambda period: .5 - .5 * math.cos(2 * math.pi * tt / period)  # płynnie 0..1..0
+    legs = lambda a, b, k: [p + (q - p) * k for p, q in zip(a, b)]
+    d, leg, up = 1 if dx > 0 else -1, LEG_HOME, (0, 0)
+    talk = osc(4) if speaking else 0
+    g = dict(armL=0, armR=0, look=gaze, eyes=0 if blink or asleep else 1, mouth=talk, flat=0, tall=0, side=0, tap=0, lap=lap, help=0, cone=0, puff=0,
+             joy=0, flash=0, sleep=1 if asleep else 0, item=0 if party_t or lap or asleep else 1, flow=0, face=d, lift=1 if mode == "air" and vy > 14 else 0)
+    if mode == "hang" or mode == "drag" and hang_grab:
+        g.update(armL=1, armR=1, look=0)
+        leg = legs(LEG_HOME, LEG_IN, osc(16))
+    elif mode in ("drag", "air") or step == hit:  # wierzga łapkami i nogami, oczy patrzą w stronę lotu
+        k = osc(4)
+        g.update(armL=k, armR=1 - k, look=(vx > 0) - (vx < 0) if mode == "air" else 0, mouth=0, flow=-d if mode == "air" else 0)
+        leg = legs(LEG_HOME, LEG_WIDE, k)
+    elif mode == "poke":  # skacze na miejsce kliknięcia: łapki w górze, nogi rozstawione
+        g.update(armL=1, armR=1, look=0, mouth=1)
+        leg = LEG_WIDE
+    elif mode == "ride":
+        g.update(armL=1, armR=1, look=0, flat=1)
+    elif land:  # spłaszczony po lądowaniu
+        g.update(armL=-1, armR=-1, look=0, flat=1, mouth=0)
+        leg = LEG_WIDE
+    elif asleep:
+        g.update(armL=-1, armR=-1, look=0, flat=1, mouth=0)
+    elif party_t:  # trzyma stożek, a po strzale obie łapki w górze i radosna minka
+        hold = party_t > 48
+        g.update(armL=0 if hold else 1, armR=1, look=1 if hold else 0, mouth=0, cone=1, joy=0 if hold else 1, puff=1 if 42 < party_t <= 48 else 0)
+        leg = legs(LEG_HOME, LEG_IN, osc(8))
+    elif trouble:
+        g.update(look=0, mouth=0, help=1)
+    elif lap:  # siedzi bokiem i stuka; ekran rozbłyska przy pisaniu
+        g.update(look=0, mouth=0, side=1, face=-1, tap=osc(6) if lap == 5 else 0, flash=osc(15) ** 3 if lap == 5 else 0)
+    elif walking:  # pary nóg na zmianę: jedna w górze idzie do przodu, druga na ziemi zostaje w tyle
+        k, leg, up = osc(8), list(LEG_HOME), [0, 0]
+        for p in (0, 1):
+            u = (tt / 8 + p / 2) % 1 * 2
+            if u < 1:
+                up[p] = math.sin(math.pi * u)
+            sway = -.8 * math.cos(math.pi * u) * d
+            for i in (p, p + 2):
+                leg[i] = max(2, min(leg[i] + sway, 11))
+        g.update(armL=-k, armR=k - 1, look=d, flow=-d)
+    elif idle == "look":
+        g.update(look=-1 if (pause // 10) % 2 else 1)
+    elif idle == "stretch":
+        g.update(armL=1, armR=1, look=0, tall=1, eyes=1 if (pause // 6) % 3 else 0)
+    elif idle == "wave":  # z czymś w prawej łapce macha lewą
+        g.update({"armL" if outfit["hand"] != "none" else "armR": osc(6), "look": 1})
+    elif idle == "dance":
+        k = .5 - .5 * math.sin(tt * .52)  # w rytm przechyłu z motion()
+        g.update(armL=k, armR=1 - k, look=2 * k - 1, mouth=1)
+        leg = legs(LEG_HOME, LEG_IN, k)
+    elif idle == "jump":
+        fly = 4 <= (tt - step - pause) % 16 < 11
+        g.update(armL=1 if fly else -1, armR=1 if fly else -1, look=0, mouth=1 if fly else talk)
+        leg = LEG_WIDE if fly else LEG_HOME
+    elif idle == "sit":
+        g.update(armL=-1, armR=-1, flat=1)
+    if not g["side"]:  # przodem (kłopot, drzemka, konfetti) laptop się chowa
+        g["lap"] = 0
+    g.update({f"leg{i}": v for i, v in enumerate(leg)}, up0=up[0], up1=up[1])
+    return g
 
-    h = b + 3 + (-2 if rows[b + 1][13] == fur else 0 if rows[b + 3][13] == fur else 1)  # wiersz łapki (liczony, zanim ubranie ją zasłoni)
-    neck = outfit["neck"]
-    if neck == "cape":  # za plecami: tylko puste miejsca, więc nogi i łapki są przed nią
-        for j in range(b + 2, b + 8):
-            for i in range(4 if side else 1, 13 + off):  # bokiem widać ją tylko z tyłu, nie nad laptopem
-                put(j, i, "U" if 2 + off <= i <= 11 + off else "R", ".")
-        if moving and not side:  # łopocze za duszkiem
-            for j in range(b + 5, b + 8):
-                put(j - wind, 0 if d > 0 else 13, "R", ".")
-    elif neck != "none":
-        for j in (b + 4, b + 5):  # buzia o wiersz wyżej, żeby szalik jej nie zasłonił
-            for i in range(4, 10):
-                if rows[j][i] == "K":
-                    rows[j][i], rows[j - 1][i] = fur, "K"
-        if neck == "scarf":
-            for i in range(2 + off, 12 + off):
-                put(b + 5, i, "R" if i % 4 < 2 else "W")
-            if moving:  # koniec szalika powiewa z tyłu
-                for k in (1, 2):
-                    put(b + 5 - (wind if k == 2 else 0) - (mode == "air"), (2 - k) if d > 0 else 11 + k, "R" if k == 1 else "W")
-            else:
-                for j, i, ch in ((6, 3, "R"), (7, 3, "W"), (6, 4, "R"), (7, 4, "W")):
-                    put(b + j, i + off, ch)
-        else:
-            for i, ch in zip(range(4, 10), "RRUURR"):
-                put(b + 5, i + off, ch)
-            for i in (4, 9):
-                put(b + 6, i + off, "R")
-                put(b + 4, i + off, "R")
+def settle(tt, dt):
+    """Przesuwa każdą część ciała i kolor futra o kawałek w stronę celu (dt w sekundach)."""
+    for k, v in goals(tt).items():
+        a = art.get(k, v)
+        a += (v - a) * (1 - math.exp(-dt / SOFT.get(k, .045)))
+        art[k] = v if abs(v - a) < .003 else a
+    want = rgb(FUR[outfit["color"]][0]) + rgb(FUR[outfit["color"]][1])
+    for i, v in enumerate(want):
+        fur[i] += (v - fur[i]) * (1 - math.exp(-dt / .1))
+    grey = rgb(COL["N"])
+    for ch, part in (("X", fur[:3]), ("D", fur[3:])):  # szarzeje, gdy ma problem
+        COL[ch] = tint(part, grey, art["help"])
 
-    if outfit["face"] != "none" and not asleep:
-        dark = outfit["face"] == "shades"
-        lenses = ((4, 5, 6), (8, 9, 10)) if side else ((2, 3, 4), (9, 10, 11))
-        for i in range(lenses[0][-1] + 1, lenses[1][0]):
-            put(b + 2, i, "J")
-        for lens in lenses:
-            for i in lens:
-                for j in (b + 1, b + 2, b + 3):
-                    if j == b + 1:
-                        put(j, i, "J")
-                    elif dark:
-                        put(j, i, "K")
-                    elif rows[j][i] != "K":
-                        put(j, i, "F")
-            if dark and step % 70 < 6:  # błysk przesuwa się po szkłach
-                put(b + 3 - (step % 70) // 3, lens[(step % 70) // 2], "W")
+def tint(a, b, k):
+    return "#%02x%02x%02x" % tuple(round(p + (q - p) * k) for p, q in zip(a, b))
 
-    head = outfit["head"]
-    hat, low = (NIGHTCAP, 0) if asleep else HATS.get(head, ([], 0))
-    if side and head == "phones":  # z boku: pałąk nad głową i jedna słuchawka z tyłu, za oczami
-        hat = ["...JJJJJJJJJ..", "..........JJ..", "..........TT..", "..........TT.."]
-    lift = 1 if mode == "air" and vy > 14 and not low else 0  # przy szybkim spadaniu czapka zostaje w górze
-    flip = not asleep and (head == "cap" and d < 0 or head == "santa" and d > 0)  # daszek patrzy tam, gdzie duszek, a pompon zwisa z tyłu
-    for k, hr in enumerate(hat):
-        for i, ch in enumerate(hr[::-1] if flip else hr):
-            if ch != ".":
-                put(t - len(hat) + low + k - lift, i + off, fur if ch == "X" else ch, set(COL) - {"Q"} | {"."})  # znak zapytania zostaje na wierzchu
+def rig(tt):
+    """Duszek z ubraniem jako lista prostokątów (x0, y0, x1, y1, kolor) w kratkach 14x15, od tyłu do przodu; położenia mogą być ułamkowe."""
+    A, out = art, []
+    s, flat, z = A["side"], A["flat"], A["sleep"]
+    mix = lambda a, b, k: a + (b - a) * k
 
-    if asleep:  # fioletowe cienie pod zamkniętymi oczami i ogon czapki z pomponem po lewej
-        for i in (3, 4, 9, 10):
-            put(b + 4, i, "E", fur)
-        for j, i, ch in ((0, 0, "C"), (1, 0, "F"), (1, 1, "F"), (2, 0, "F"), (2, 1, "F")):
-            put(t + j, i, ch, ".")
-    elif not lap and not party_t:  # rzecz w prawej łapce jedzie razem z łapką
-        free = set(COL) - {fur, "D"} | {"."}  # łapka i ciało zostają z przodu
-        hand = outfit["hand"]
-        if hand == "wand":
-            glow = step % 60 < 10
-            for j in range(h - 5, h + 2):
-                put(j, 12, "S", free)
-            put(h - 6, 12, "W" if glow else "Y")
-            if glow:
-                for j, i in ((h - 7, 12), (h - 6, 11), (h - 6, 13)):
-                    put(j, i, "Y")
-        elif hand == "flower":
-            for j in range(h - 3, h + 2):
-                put(j, 12, "M", free)
-            for j, i, ch in ((-5, 12, "P"), (-4, 11, "P"), (-4, 12, "Y"), (-4, 13, "P"), (-3, 12, "P")):
-                put(h + j, i, ch)
-        elif hand == "mug":
-            for j, ch in ((h - 3, "S"), (h - 2, "T"), (h - 1, "T")):  # kawa i kubek
-                for i in (12, 13):
-                    put(j, i, ch)
-            w = (step // 8) % 2  # para
-            put(h - 4 - w, 12, "F", ".")
-            put(h - 5 + w, 13, "F", ".")
-    return rows
+    def add(x0, y0, x1, y1, col, k=1, cx=None, cy=None):
+        """k < 1 zmniejsza prostokąt wokół (cx, cy), domyślnie wokół jego środka."""
+        if k < 1:
+            cx, cy = (x0 + x1) / 2 if cx is None else cx, (y0 + y1) / 2 if cy is None else cy
+            x0, x1, y0, y1 = cx + (x0 - cx) * k, cx + (x1 - cx) * k, cy + (y0 - cy) * k, cy + (y1 - cy) * k
+        if x1 - x0 > .03 and y1 - y0 > .03:
+            out.append((x0, y0, x1, y1, COL.get(col, col)))
+
+    b = 6 - A["tall"]  # wiersz 0 ciała
+    t = b + flat  # czubek głowy
+    left, right, bottom = mix(2 - flat, 4, s), mix(12 + flat, 12, s), mix(b + 7, 14, s)
+    r = A["armR"]
+    h = b + 3 + (-2 * r if r > 0 else -r)  # wiersz prawej łapki
+    neck, head, hand, flow = outfit["neck"], outfit["head"], outfit["hand"], A["flow"]
+    flap = .5 + .5 * math.sin(tt * math.pi / 2)
+    held = lambda x0, y0, x1, y1, col: add(x0, h + y0, x1, h + y1, col, A["item"], 13, h + 1)
+
+    # za plecami
+    if neck == "cape":
+        x0, x1 = mix(1, 4, s), mix(13, 14, s)
+        add(x0, b + 2, x1, b + 8, "R")
+        add(mix(2, 4, s), b + 2, x1 - 1, b + 8, "U")
+        if abs(flow) > .03:  # łopocze za duszkiem
+            add(*((1 + flow, b + 5 - flap, 1, b + 8 - flap) if flow < 0 else (13, b + 5 - flap, 13 + flow, b + 8 - flap)), "R")
+    if z > .5:  # ogon czapki do spania z pomponem
+        k = 2 * z - 1
+        add(1 - k, t, 1, t + 1, "C")
+        add(2 - 2 * k, t + 1, 2, t + 3, "F")
+    if hand == "mug":  # para
+        for i, w in ((12, math.sin(tt * math.pi / 8)), (13, -math.sin(tt * math.pi / 8))):
+            held(i, -4.5 + w / 2, i + 1, -3.5 + w / 2, "F")
+    grow = abs(2 * z - 1)  # przy zasypianiu jedna czapka się chowa, a druga wyrasta
+    shapes, n = NIGHTCAP_ART if z > .5 else HAT_ART.get(head, ((), 0))
+    if z > .5 or head != "phones":
+        turn = 1 if z > .5 else A["face"] if head == "cap" else -A["face"] if head == "santa" else 1  # daszek patrzy tam, gdzie duszek, a pompon zwisa z tyłu
+        turn = math.copysign(max(abs(turn), .12), turn)
+        for x0, y0, x1, y1, ch in shapes:
+            x0, x1 = sorted((7 + (x0 - 7) * turn + s, 7 + (x1 - 7) * turn + s))
+            add(x0, t - A["lift"] - (n - y0) * grow, x1, t - A["lift"] - (n - y1) * grow, ch)
+    if hand == "wand":
+        held(12, -5, 13, 2, "S")
+    elif hand == "flower":
+        held(12, -3, 13, 2, "M")
+
+    # ciało
+    def arm(a):
+        """Łapka: początek zewnętrznej kratki, jej góra i dół, góra i dół kratki przy ciele."""
+        return (0, 3 - 3 * a, 5 - 3 * a, 3 - 2 * a, 5 - 3 * a) if a > 0 else (-a, 3 - a, 5 - a, 3 - a, 5 - a)
+    ox, oy0, oy1, iy0, iy1 = arm(r)
+    add(12, b + iy0, mix(13, 12, s), b + iy1, "X")
+    add(mix(13, 12, s), b + oy0, mix(14 - ox, 12, s), b + oy1, "X")
+    for i, (a0, a1) in enumerate(LEG_SIDE):
+        add(mix(A[f"leg{i}"], a0, s), bottom - .3, mix(A[f"leg{i}"] + 1, a1, s), 15 - A["up0" if i % 2 == 0 else "up1"] * (1 - s), "D" if i == 3 and s > .5 else "X")
+    add(left, t, right, bottom, "X")
+    add(12, t, 12 + s, bottom, "D")
+    if A["lap"] > .03:  # laptop wysuwa się zza lewej krawędzi
+        for x0, y0, x1, y1, ch in LAPTOP_ART:
+            x0, x1 = max(0, x0 + A["lap"] - 5), x1 + A["lap"] - 5
+            add(x0, y0, x1, y1, tint(rgb(COL["G"]), rgb(COL["H"]), A["flash"]) if ch == "G" else ch)
+    ox, oy0, oy1, iy0, iy1 = arm(A["armL"])
+    tap = 11 + A["tap"]  # przy laptopie lewa łapka stuka na przemian w górne i dolne klawisze
+    add(mix(ox, 2, s), mix(b + oy0, tap, s), mix(1, 3, s), mix(b + oy1, tap + 1, s), "X")
+    add(mix(1, 3, s), mix(b + iy0, tap, s), mix(2, 4, s), mix(b + iy1, tap + 1, s), "X")
+
+    # buzia
+    eyes, joy, look = A["eyes"], A["joy"], A["look"]
+    for x0 in (3, 9):  # fioletowe cienie pod zamkniętymi oczami i rumieńce radości
+        add(x0, b + 4, x0 + 2, b + 5, "E", max(0, 2 * z - 1))
+        add(x0, b + 3, x0 + 2, b + 4, "P", joy)
+    lenses, dark = (mix(2, 4, s), mix(9, 8, s)) if outfit["face"] != "none" and z < .5 else (), outfit["face"] == "shades"
+    for x0 in lenses:
+        add(x0, b + 1, x0 + 3, b + 4, "F", grow)
+    if joy < .5:
+        for shut, wide in ((3, 3 + look), (9, 10 + look)):  # zamknięte oko to kreska na dwie kratki, otwarte to słupek
+            side_x = 5 if shut == 3 else 8
+            x0, x1 = mix(mix(shut, wide, eyes), side_x, s), mix(mix(shut + 2, wide + 1, eyes), side_x + 1, s)
+            add(x0, b + 4 - (1 + eyes) * (1 - 2 * joy), x1, b + 4, "K")
+    else:  # oczy-łuki "^ ^"
+        for i, j in ((4, 1), (9, 1), (3, 2), (5, 2), (8, 2), (10, 2)):
+            k = 2 * joy - 1
+            add(i, b + 3 - (3 - j) * k, i + 1, b + 3 - (2 - j) * k, "K")
+    my, m = b + 5 - (neck not in ("none", "cape")), max(A["mouth"], joy) * (1 - s)  # szalik i muszka podnoszą buzię o wiersz
+    add(6, my + .5 - m / 2, 8, my + .5 + m / 2, "K")
+    for i in (5, 8):  # kąciki uśmiechu
+        add(i, my - joy, i + 1, my, "K", joy)
+    for x0 in lenses:
+        add(x0, b + 1, x0 + 3, b + 2, "J", grow)
+        if dark:
+            add(x0, b + 2, x0 + 3, b + 4, "K", grow)
+            k = tt % 70 / 6
+            if k < 1:  # błysk przesuwa się po szkłach
+                add(x0 + 2 * k, b + 3 - k, x0 + 2 * k + 1, b + 4 - k, "W", math.sin(math.pi * k))
+    if lenses:
+        add(lenses[0] + 3, b + 2, lenses[1], b + 3, "J", grow)
+
+    # szyja
+    if neck == "scarf":
+        for i in range(2, 12):
+            add(i + s, b + 5, i + s + 1, b + 6, "R" if i % 4 < 2 else "W")
+        k = 1 - abs(flow)
+        for i, y0, ch in ((3, 6, "R"), (3, 7, "W"), (4, 6, "R"), (4, 7, "W")):
+            add(i + s, b + 6 + (y0 - 6) * k, i + s + 1, b + 6 + (y0 - 5) * k, ch)
+        for n, ch in ((1, "R"), (2, "W")):  # koniec szalika powiewa z tyłu
+            y0, k = b + 5 - (flap if n == 2 else 0) - A["lift"], abs(flow)
+            add(*((2 - n * k, y0, 2 - (n - 1) * k, y0 + 1) if flow < 0 else (12 + (n - 1) * k, y0, 12 + n * k, y0 + 1)), ch)
+    elif neck == "bow":
+        add(4 + s, b + 5, 10 + s, b + 6, "R")
+        add(6 + s, b + 5, 8 + s, b + 6, "U")
+        for i in (4, 9):
+            add(i + s, b + 4, i + s + 1, b + 7, "R")
+
+    if head == "phones" and z < .5:  # z boku: pałąk nad głową i jedna słuchawka z tyłu, za oczami
+        add(mix(2, 4, s), t - grow, mix(12, 13, s), t, "J")
+        for x0, x1, y0, y1, ch in ((1, 2, 0, 1, "J"), (0, 2, 1, 3, "T")):
+            add(mix(x0, 4, s), t + y0, mix(x1, 4, s), t + y1, ch, grow)
+        add(mix(12, 11, s), t, 13, t + 1, "J", grow)
+        add(mix(12, 11, s), t + 1, mix(14, 13, s), t + 3, "T", grow)
+
+    # rzecz w prawej łapce jedzie razem z łapką
+    if hand == "wand":
+        k = max(0, math.sin(math.pi * (tt % 60) / 10)) if tt % 60 < 10 else 0
+        held(12, -6, 13, -5, tint(rgb(COL["Y"]), rgb(COL["W"]), k))
+        for i, j in ((12, -7), (11, -6), (13, -6)):
+            add(i, h + j, i + 1, h + j + 1, "Y", k * A["item"])
+    elif hand == "flower":
+        held(11, -4, 14, -3, "P")
+        held(12, -5, 13, -2, "P")
+        held(12, -4, 13, -3, "Y")
+    elif hand == "mug":
+        held(12, -3, 14, -2, "S")
+        held(12, -2, 14, 0, "T")
+    if A["cone"] > .03:
+        for x0, y0, x1, y1, ch in CONE_ART:
+            add(x0, y0, x1, y1, ch, A["cone"], 13, 6)
+        add(10, 1, 13, 2, "W", A["puff"])  # dymek po strzale
+    if A["help"] > .03:  # nakrycie głowy zajmuje miejsce nad głową: "?" stoi po lewej i kołysze się na boki zamiast podskakiwać
+        k = .5 - .5 * math.cos(tt * math.pi / 6)
+        cx, cy = (6, k) if head == "none" else (k, 0)
+        for x0, y0, x1, y1, _ in QMARK_ART:
+            add(cx + x0, cy + y0, cx + x1, cy + y1, "Q", A["help"], cx + 1.5, 6)
+    return out
 
 DONE = os.path.expanduser("~/.claude/duszek_done")  # hook Stop: Claude skończył -> duszek strzela konfetti
-CONE = {(2, 10): "Y", (2, 11): "Y", (2, 12): "Y", (2, 13): "Y",  # stożek w 15-wierszowej klatce: pyszczek u góry, czubek w dłoni
-        (3, 10): "R", (3, 11): "Y", (3, 12): "R", (3, 13): "T",
-        (4, 11): "R", (4, 12): "T", (4, 13): "R",
-        (5, 12): "R", (5, 13): "R"}
+CONE_ART = [(10, 2, 14, 3, "Y"), (10, 3, 11, 4, "R"), (11, 3, 12, 4, "Y"), (12, 3, 13, 4, "R"), (13, 3, 14, 4, "T"),  # stożek: pyszczek u góry, czubek w dłoni
+            (11, 4, 12, 5, "R"), (12, 4, 13, 5, "T"), (13, 4, 14, 5, "R"), (12, 5, 14, 6, "R")]
 CONFETTI_COL = ["#e8453c", "#f5c542", "#3ec9a7", "#a06cd5", "#ffffff", "#8ab4f8", "#d97757"]
-QMARK = ["XXX", "..X", ".X.", "...", ".X."]
+QMARK_ART = blocks(["XXX", "..X", ".X.", "...", ".X."])
 HELP = os.path.expanduser("~/.claude/duszek_help")  # hook Notification: Claude czeka na Ciebie / ma problem
 cc_problem = False  # czat z Claude Code zakończył się błędem albo odmową narzędzia
-LAPTOP = [(5, 0, "G"), (6, 0, "G"), (7, 1, "G"), (8, 1, "B"), (8, 2, "L"), (8, 3, "L"), (8, 4, "L")]  # komórki laptopa w SIDE
+LAPTOP_ART = [(0, 10, 1, 12, "G"), (1, 12, 2, 13, "G"), (1, 13, 2, 14, "B"), (2, 13, 5, 14, "L")]  # świecący ekran i klawiatura na swoim miejscu
 lap = 0  # wysunięcie laptopa: 0 = schowany za lewą krawędzią, 5 = na miejscu
 
 def busy():
@@ -451,20 +544,6 @@ def problem():
         return cc_problem or time.time() - os.path.getmtime(HELP) < 600
     except OSError:
         return cc_problem
-
-def worried():
-    """Szary duszek ze znakiem zapytania nad głową (podskakuje co chwilę)."""
-    eyes, s = not blink, (step // 6) % 2
-    rows = [list("." * 14) for _ in range(5)]
-    rows += [list(r.replace("X", "N")) for r in map("".join, stack(body(0, ("side", "side"), eyes), LEGS[0]))]
-    c0 = 6
-    if outfit["head"] != "none":  # nakrycie zajmuje miejsce nad głową: "?" stoi po lewej obok niego i kołysze się na boki zamiast podskakiwać
-        c0, s = s, 0
-    for j, line in enumerate(QMARK):
-        for i, ch in enumerate(line):
-            if ch == "X":
-                rows[j + s][c0 + i] = "Q"
-    return rows
 
 # ---------- Windows ----------
 try:
@@ -547,11 +626,12 @@ c.pack()
 x, y, vx, vy = random.randint(wa.l, wa.r - W), wa.b - H, 0, 0
 mode = "walk"  # walk / air / drag / sit / hang / ride / poke (klika)
 dx, step, pause, blink = 3, 0, 0, 0
-was_problem = False
+trouble = False  # problem() z ostatniego kroku
 splat = None  # rzut o ścianę/podłogę: [rodzaj "floor"/"l"/"r", pozostałe klatki] – duszek się spłaszcza
 SPLAT_T = 14
 idle, land = None, 0  # co robi na postoju (look/stretch/wave/sit/dance/jump) i ile klatek jeszcze spłaszczony po lądowaniu
 asleep = hidden = walking = False
+hit, impact, gaze = -1, 0.0, 0.0  # krok lądowania, czekające ugięcie po nim i kierunek oczu w stronę kursora
 perch, perch_l = None, 0  # okno, na którym siedzi, i jego ostatnia lewa krawędź
 grab, trail, hk = (0, 0), [], set()
 
@@ -559,42 +639,19 @@ thinking = speaking = listening = False
 ui_q, ask_q, say_q = queue.Queue(), queue.Queue(), queue.Queue()
 abort = threading.Event()
 
-def flail():
-    a = (step // 2) % 2  # łapki i nogi wierzgają, oczy patrzą w stronę lotu
-    look = (vx > 0) - (vx < 0) if mode == "air" else 0
-    return stack(body(look, ("up", "side") if a else ("side", "up")), SPREAD if a else LEGS[0])
-
-def desk():
-    """Laptop wysuwa się z lewej (lap 0..5); gdy stoi na miejscu, Duszek stuka, a ekran mruga."""
-    rows = [list(r) for r in SIDE]
-    for j, i, _ in LAPTOP:
-        rows[j][i] = "."
-    typing = lap == 5
-    for j, i, ch in LAPTOP:
-        if i + lap - 5 >= 0:
-            flash = typing and ch == "G" and (step // 5) % 3 == 0  # ekran rozbłyska przy pisaniu
-            rows[j][i + lap - 5] = "H" if flash else ch
-    if typing:  # łapka stuka na przemian w górne i dolne klawisze
-        rows[7 if (step // 3) % 2 else 6][2:4] = "XX"
-    else:  # w trakcie wysuwania łapka sięga do laptopa
-        rows[6][2:4] = "XX"
-    if blink:
-        rows[3] = list("....XXXXXXXXD.")
-    return rows
-
 def cursor_look():
     """Kierunek oczu w stronę kursora, gdy ten jest niedaleko."""
     p = wt.POINT()
     u32.GetCursorPos(ctypes.byref(p))
     ddx, ddy = p.x - x - W // 2, p.y - y - H // 2
-    return 0 if abs(ddx) < W // 2 or math.hypot(ddx, ddy) > 700 else 1 if ddx > 0 else -1
+    return 0 if math.hypot(ddx, ddy) > 700 else max(-1, min(ddx / W, 1))
 
 sq, sq_v, lean, lean_v, bob = 1.0, 0.0, 0.0, 0.0, 0.0  # sprężyna: rozciągnięcie w pionie i przechył (z prędkościami); bob = px nad ziemią
 
-def motion(tt):
-    """Płynny ruch między klatkami: każdy stan ma cel, a sprężyna do niego dociąga i lekko go przeskakuje (co 30 ms, tt = czas w krokach)."""
+def motion(tt, dt):
+    """Płynny ruch między klatkami: każdy stan ma cel, a sprężyna do niego dociąga i lekko go przeskakuje (tt = czas w krokach, dt w sekundach)."""
     global sq, sq_v, lean, lean_v, bob
-    goal, tilt, bob = 1 + .018 * math.sin(tt * .22), 0.0, 0.0  # oddech
+    goal, tilt, up = 1 + .018 * math.sin(tt * .22), 0.0, 0.0  # oddech
     if mode == "air":  # rozciąga się w locie, przechył zostaje za ruchem
         goal, tilt = 1 + min(abs(vy), 30) * .006, max(-.2, min(-vx * .006, .2))
     elif mode in ("walk", "sit"):
@@ -602,15 +659,15 @@ def motion(tt):
             goal = 1 + .05 * math.sin(tt * .13)
         elif party_t:
             if party_t <= 48:
-                bob = 14 * abs(math.sin(math.pi * (48 - party_t + tt - step) / 8))  # pełne podskoki: zaczyna i kończy na ziemi
-                goal = .92 + .012 * bob
-        elif problem():
+                up = 14 * abs(math.sin(math.pi * (48 - party_t + tt - step) / 8))  # pełne podskoki: zaczyna i kończy na ziemi
+                goal = .92 + .012 * up
+        elif trouble:
             tilt = .04 * math.sin(tt * .3)
         elif lap:
-            goal = 1 + (.015 * ((step // 3) % 2) if lap == 5 else 0)
+            goal = 1 + .015 * art.get("tap", 0)
         elif walking:
-            up = abs(math.sin(math.pi * (tt + 1) / 4))  # najwyżej, gdy nogi są w powietrzu
-            bob, goal, tilt = 4 * up, .96 + .06 * up, .07 if dx > 0 else -.07
+            k = abs(math.sin(math.pi * tt / 4))  # najwyżej, gdy noga jest w powietrzu
+            up, goal, tilt = 4 * k, .96 + .06 * k, .07 if dx > 0 else -.07
         elif land:
             goal = .95
         elif idle == "wave":
@@ -620,121 +677,87 @@ def motion(tt):
         elif idle == "jump":  # przykuca, wybija się, ląduje
             k = (tt - step - pause) % 16
             if 4 <= k < 11:
-                bob, goal = 16 * math.sin(math.pi * (k - 4) / 7), 1.1
+                up, goal = 16 * math.sin(math.pi * (k - 4) / 7), 1.1
             elif k < 4 or k < 13:
                 goal = .82
-    sq_v += .25 * (goal - sq) - .35 * sq_v
-    sq = max(.5, min(sq + sq_v, 1.3))
-    lean_v += .2 * (tilt - lean) - .4 * lean_v
-    lean += lean_v
+    n = dt / .03  # stałe sprężyn są dobrane dla kroku 30 ms
+    sq_v += (.25 * (goal - sq) - .35 * sq_v) * n
+    sq = max(.5, min(sq + sq_v * n, 1.3))
+    lean_v += (.2 * (tilt - lean) - .4 * lean_v) * n
+    lean += lean_v * n
+    bob += (up - bob) * (1 - math.exp(-dt / .02))
 
-def pose(walking):
-    global lap
-    if (busy() or thinking) and mode in ("walk", "sit"):
-        lap = min(lap + 1, 5)
-    elif lap:
-        lap -= 1
-    eyes, talk = not blink, speaking and (step // 2) % 2
-    if land:  # spłaszczony po lądowaniu
-        return stack(body(0, ("down", "down"), eyes, squash=True), SPREAD)
-    if mode == "hang":
-        return stack(body(0, ("up", "up"), eyes, talk), LEGS[(step // 8) % 2])
-    if mode == "poke":  # skacze na miejsce kliknięcia: łapki w górze, nogi rozstawione
-        return stack(body(0, ("up", "up"), eyes, True), SPREAD)
-    if mode == "ride":
-        return stack(body(0, ("up", "up"), eyes, talk, squash=True), LEGS[0])
-    if asleep:  # leży; oddech robi motion()
-        return stack(body(0, ("down", "down"), False, squash=True), LEGS[0])
-    if party_t and mode in ("walk", "sit"):
-        return party_pose()
-    if problem() and mode in ("walk", "sit"):
-        return worried()
-    if lap:
-        return desk()
-    if walking:  # macha łapkami i patrzy, dokąd idzie (podskok i przechył robi motion())
-        d = 1 if dx > 0 else -1
-        return stack(body(d, ("side", "down") if (step // 4) % 2 else ("down", "side"), eyes, talk), walk_legs(d), 0)
-    if idle == "look":
-        return stack(body(-1 if (pause // 10) % 2 else 1, eyes=eyes, mouth=talk), LEGS[0])
-    if idle == "stretch":
-        return stack(body(0, ("up", "up"), (pause // 6) % 3 != 0, talk), LEGS[0], 3)
-    if idle == "wave":
-        w = "up" if (step // 3) % 2 else "side"
-        return stack(body(1, (w, "side") if outfit["hand"] != "none" else ("side", w), eyes, talk), LEGS[0])  # z czymś w prawej łapce macha lewą
-    if idle == "dance":
-        a = (step // 6) % 2
-        return stack(body(1 if a else -1, ("up", "side") if a else ("side", "up"), eyes, True), LEGS[a])
-    if idle == "jump":
-        up = 4 <= -pause % 16 < 11
-        return stack(body(0, ("up", "up") if up else ("down", "down"), eyes, up or talk), SPREAD if up else LEGS[0])
-    if idle == "sit":
-        return stack(body(cursor_look(), ("down", "down"), eyes, talk, squash=True), LEGS[0])
-    return stack(body(cursor_look(), ("side", "side"), eyes, talk), LEGS[0])
+pool = []  # kształty na canvasie do ponownego użycia: [id, punkty, kolor]
 
-last_frame = None
+def draw(tt, f):
+    """Rysuje duszka w chwili tt (f = ile bieżącego kroku minęło). Zmienia tylko te kształty, które się ruszyły; zwraca, czy coś się ruszyło."""
+    ang = hang_prev + (hang_ang - hang_prev) * f
+    sx, sy, sp = sq ** -.6, sq, None  # niższy = szerszy
+    if splat and splat[1] < SPLAT_T:  # plask: w chwili uderzenia bardzo płaski, potem wraca do kształtu; pierwszy krok to jeszcze dolot
+        t = SPLAT_T - 1 - splat[1] + f
+        k = min(1, t / .6) * (1 - (t / (SPLAT_T - 1)) ** 2)
+        sp = (W / 2, H, 1 + .4 * k, 1 - .65 * k) if splat[0] == "floor" else (0 if splat[0] == "l" else W, H / 2, 1 - .65 * k, 1 + .2 * k)
+    ca, sa = math.cos(ang), math.sin(ang)
 
-def draw(rows, back=0.0):
-    """Rysuje klatkę; back = o ile kroku cofnąć konfetti (klatka pośrednia)."""
-    global last_frame
-    rows = dress(rows)
-    z = asleep and mode not in ("air", "drag")
-    ang = hang_ang if mode == "drag" and hang_grab else 0.0  # wahadło: obrót wokół punktu chwytu (kursora)
-    sp = tuple(splat) if splat else None
-    frame = ("".join(map("".join, rows)), z and (step // 8) % 3, round(math.degrees(ang), 1), sp,
-             round(sq * H), round(lean * H), round(bob), outfit["color"])
-    if frame == last_frame and not confetti:  # ta sama klatka -> nie przerysowuj (oszczędza CPU)
-        return
-    last_frame = frame
-    c.delete("all")
-    oy = (H // S - len(rows)) * S  # krótsze klatki (10 wierszy) przylegają do dołu okna
-    m = PAD
-    if ang == 0:
-        sx, sy, tilt = sq ** -.6, sq, lean  # niższy = szerszy
-        ax, ay = m + W / 2, m + H - bob  # punkt, względem którego się spłaszcza
-        if sp:  # plask: z początku bardzo płaski, potem wraca do kształtu (ease-in)
-            e, tilt, ay = ((SPLAT_T - sp[1]) / SPLAT_T) ** 2, 0, m + H
-            if sp[0] == "floor":
-                sx, sy = 1 + (1 - e) * 0.4, 0.35 + 0.65 * e
-            else:
-                sx, sy = 0.35 + 0.65 * e, 1 + (1 - e) * 0.2
-                ax, ay = (m if sp[0] == "l" else m + W), m + oy + (H - oy) / 2
-        base = ay + bob if not sp else ay  # wiersze liczone od ziemi, ay jest podniesione o bob
-        xs = [round(ax + (m + i * S - ax) * sx) for i in range(15)]  # wspólne krawędzie sąsiednich pikseli = brak szpar
-        ys = [round(ay + (m + oy + j * S - base) * sy) for j in range(len(rows) + 1)]
-        for j, row in enumerate(rows):
-            sh = round((ys[-1] - ys[j + 1]) * tilt)
-            for i, ch in enumerate(row):
-                if ch in COL:
-                    c.create_rectangle(xs[i] + sh, ys[j], xs[i + 1] + sh, ys[j + 1], fill=COL[ch], width=0)
-    else:  # każdy piksel obracany wokół punktu chwytu, jak wahadło
-        px_, py_ = m + grab[0], m + grab[1]
-        ca, sa = math.cos(ang), math.sin(ang)
-        for j, row in enumerate(rows):
-            for i, ch in enumerate(row):
-                if ch not in COL:
-                    continue
-                cx_, cy_ = m + i*S + S/2 - px_, m + oy + j*S + S/2 - py_
-                pts = []
-                for ox, oyy in ((-S/2, -S/2), (S/2, -S/2), (S/2, S/2), (-S/2, S/2)):
-                    X, Y = cx_ + ox, cy_ + oyy
-                    pts += [px_ + X*ca - Y*sa, py_ + X*sa + Y*ca]
-                c.create_polygon(pts, fill=COL[ch], outline=COL[ch], width=1)
-    for p in confetti:  # konfetti: kolorowe kwadraciki i paski
-        w, h = (4, 4) if int(p[0]) % 2 else (2, 6)
-        px, py = m + p[0] - p[2] * back, m + p[1] - p[3] * back
-        c.create_rectangle(px, py, px + w, py + h, fill=p[4], width=0)
-    if z:  # "z" unosi się w górę
-        k = (step // 8) % 3
-        u = 2 + k  # "z" z kwadracików (bez wygładzania, które dawało różową obwódkę na przezroczystym tle), z ciemnym cieniem
-        zx, zy = m + W - 5 * u - 2, m + oy + 18 - k * 8
-        for j, line in enumerate(ZGLYPH):
-            for i, ch in enumerate(line):
-                if ch == "X":
-                    c.create_rectangle(zx + i * u + 1, zy + j * u + 1, zx + i * u + u + 1, zy + j * u + u + 1, fill="#1a1a1a", width=0)
-                    c.create_rectangle(zx + i * u, zy + j * u, zx + i * u + u, zy + j * u + u, fill="#ffffff", width=0)
+    def place(i, j):
+        """Kratka -> piksel: spłaszczenie względem ziemi, przechył, podskok, plask i obrót wokół chwytu (wahadło)."""
+        u, v = (i * S - W / 2) * sx, (j * S - H) * sy
+        px, py = W / 2 + u - v * lean, H + v - bob
+        if sp:
+            px, py = sp[0] + (px - sp[0]) * sp[2], sp[1] + (py - sp[1]) * sp[3]
+        u, v = px - grab[0], py - grab[1]
+        return PAD + grab[0] + u * ca - v * sa, PAD + grab[1] + u * sa + v * ca
+
+    ox, oy = place(0, 0)
+    (ax, ay), (bx, by) = [(p - ox, q - oy) for p, q in (place(1, 0), place(0, 1))]  # przekształcenie jest liniowe
+    e = 0 if ang else 1  # obrys dodaje piksel z prawej i z dołu
+    ex = 0 if ang or abs(lean) * H >= .5 else 1  # w przechyle zostaje z prawej, bo inaczej między łapką a ciałem widać szpary
+    new = []
+    for x0, y0, x1, y1, col in rig(tt):
+        new.append(((round(ox + x0 * ax + y0 * bx), round(oy + x0 * ay + y0 * by), round(ox + x1 * ax + y0 * bx) - ex, round(oy + x1 * ay + y0 * by),
+                     round(ox + x1 * ax + y1 * bx) - ex, round(oy + x1 * ay + y1 * by) - e, round(ox + x0 * ax + y1 * bx), round(oy + x0 * ay + y1 * by) - e), col))
+
+    def box(x0, y0, w, h, col):
+        x0, y0, x1, y1 = round(x0), round(y0), round(x0 + w) - 1, round(y0 + h) - 1
+        if x1 >= x0 and y1 >= y0:
+            new.append(((x0, y0, x1, y0, x1, y1, x0, y1), col))
+
+    for p in confetti:  # kolorowe kwadraciki i paski; pod koniec maleją
+        w, h = (4, 4) if p[4][1] in "ef3" else (2, 6)
+        k = min(1, (p[5] + 1 - f) / 6)
+        box(PAD + p[0] - p[2] * (1 - f), PAD + p[1] - p[3] * (1 - f), w * k, h * k, p[4])
+    if art["sleep"] > .5 and mode not in ("air", "drag"):  # "z" unosi się w górę, rośnie i na końcu znika
+        k = tt / 8 % 3
+        u = (2 + k) * min(1, k * 4, (3 - k) * 4, 2 * art["sleep"] - 1)  # z kwadracików, z ciemnym cieniem
+        zx, zy = PAD + W - 2.5 * (2 + k) - 2 - 2.5 * u, PAD + 18 - k * 8
+        for i0, j0, i1, j1, _ in Z_ART:
+            box(zx + i0 * u + 1, zy + j0 * u + 1, (i1 - i0) * u, (j1 - j0) * u, "#1a1a1a")
+        for i0, j0, i1, j1, _ in Z_ART:
+            box(zx + i0 * u, zy + j0 * u, (i1 - i0) * u, (j1 - j0) * u, "#ffffff")
+
+    moved = False
+    for n, (pts, col) in enumerate(new):
+        if n == len(pool):
+            pool.append([c.create_polygon(pts, fill=col, outline=col), pts, col])
+            moved = True
+            continue
+        it = pool[n]
+        if it[1] != pts:
+            c.coords(it[0], *pts)
+            it[1], moved = pts, True
+        if it[2] != col:
+            c.itemconfig(it[0], fill=col, outline=col)
+            it[2], moved = col, True
+    for it in pool[len(new):]:  # niepotrzebne czekają poza oknem
+        if it[1] != AWAY:
+            c.coords(it[0], *AWAY)
+            it[1], moved = AWAY, True
+    return moved
+
+AWAY = (-9,) * 8
 
 def walk_step():
-    global x, y, vx, vy, dx, pause, perch, perch_l, mode, idle, land, wa
+    global x, y, vx, vy, dx, pause, perch, perch_l, mode, idle, land, wa, carried
     wa = mon_at(x + W // 2, y + H // 2, True)
     land = max(land - 1, 0)
     floor, lo, hi = wa.b - H, wa.l, wa.r - W
@@ -744,7 +767,8 @@ def walk_step():
                 or r.t - H < wa.t or r.r - r.l <= W):
             perch = None  # okno zamknięte / zminimalizowane / zmaksymalizowane -> spada
         else:
-            x += r.l - perch_l  # jedzie razem z oknem
+            carried = r.l - perch_l  # jedzie razem z oknem
+            x += carried
             perch_l, floor, lo, hi = r.l, r.t - H, r.l, r.r - W
             x = max(lo, min(x, hi))
     if y < floor:  # coś zniknęło spod nóg
@@ -777,7 +801,7 @@ def walk_step():
     return True
 
 def air_step():
-    global x, y, vx, vy, mode, perch, perch_l, land, wa, splat, sq_v
+    global x, y, vx, vy, mode, perch, perch_l, land, wa, splat, impact, hit
     wa = mon_at(x + W // 2, y + H // 2, True)
     vy = min(vy + 2, 40)
     nx = x + vx
@@ -803,8 +827,9 @@ def air_step():
             if vy >= 12 and vy < 32:
                 sfx("land")
             if vy < 32:
-                sq_v -= vy * .008  # ugina się i sprężynuje; mocniejsze uderzenie obsługuje splat
+                impact = vy * .008  # po dolocie ugina się i sprężynuje; mocniejsze uderzenie obsługuje splat
             land = max(land, 2 + vy // 6)  # im mocniej uderzył, tym dłużej spłaszczony
+            hit = step
             ny, mode, perch, vx, vy = top - H, "walk", h, 0, 0
             if not mon_at(nx + W // 2, ny + H // 2):  # wylądował w dziurze między monitorami różnej wysokości
                 nx = max(wa.l, min(nx, wa.r - W))
@@ -819,10 +844,22 @@ bub.attributes("-topmost", True, "-transparentcolor", KEY)
 bub.withdraw()
 bub_cv = tk.Canvas(bub, bg=KEY, highlightthickness=0)
 bub_cv.pack()
-bub_until = 0
+bub_until, bub_k = 0, 0.0  # do kiedy wisi i postęp pojawiania 0..1
+
+def move_win(win, px, py, alpha):
+    """Przesuwa okno i zmienia przezroczystość tylko wtedy, gdy coś się zmieniło."""
+    spot = (round(px), round(py), round(max(.05, alpha), 2))
+    if getattr(win, "spot", None) != spot:
+        win.spot = spot
+        win.geometry(f"+{spot[0]}+{spot[1]}")
+        win.attributes("-alpha", spot[2])
+
+def glide(k):
+    """Odległość do końca animacji okienka (px): szybki start, miękkie dojście."""
+    return 18 * (1 - k) ** 3
 
 def show_bubble(text, secs=None):
-    global bub_until
+    global bub_until, bub_k
     P, SH, TR = 4, 5, 0  # piksel, cień, rzędy ogonka
     fam = "Press Start 2P" if "Press Start 2P" in tkfont.families() else "Consolas"
     font = (fam, 10)
@@ -839,19 +876,24 @@ def show_bubble(text, secs=None):
         bub_cv.create_rectangle(a, b, c_, d, fill="#1e1e1e", width=0)
     bub_cv.create_text(16, h // 2, text=text, anchor="w", width=280, fill="#e8e8e8", font=font)
     bub_until = time.time() + (secs or max(3, len(text) / 12))
-    if not hidden:
+    if not hidden and bub.state() != "normal":
+        bub_k = 0.0
+        place_bubble(0, True)
         bub.deiconify()
 
-def place_bubble():
-    if bub.state() != "normal":
+def place_bubble(dt, opening=False):
+    global bub_k
+    if bub.state() != "normal" and not opening:
         return
-    if time.time() > bub_until and not speaking and not listening:
+    gone = time.time() > bub_until and not speaking and not listening
+    bub_k = max(0.0, bub_k - dt / .2) if gone else min(1.0, bub_k + dt / .2)
+    if gone and bub_k <= 0:
         bub.withdraw()
         return
     bw, bh = bub.winfo_reqwidth(), bub.winfo_reqheight()
-    bx = max(wa.l, x + S - bw)  # dymek obok duszka po lewej, czubek ogonka przy jego głowie
-    by = max(wa.t, y + 6 * S - (bh - 27))
-    bub.geometry(f"+{bx}+{by}")
+    bx = max(wa.l, vis[0] + S - bw)  # dymek obok duszka po lewej, czubek ogonka przy jego głowie
+    by = max(wa.t, vis[1] + 6 * S - (bh - 27))
+    move_win(bub, bx, by + glide(bub_k), bub_k)
 
 chat, chat_log, chat_lines = None, None, []
 
@@ -963,9 +1005,7 @@ def place_usage():
     if not (usage_win and usage_win.winfo_exists()):
         return
     px, py = chat_target()
-    off = int((1 - chat_k) * 18)
-    usage_win.geometry(f"+{px + CHAT_BW - 80 + 30 - 340}+{py + off + 40}")
-    usage_win.attributes("-alpha", max(0.05, chat_k))
+    move_win(usage_win, px + CHAT_BW - 80 + 30 - 340, py + glide(chat_k) + 40, chat_k)
 
 def refresh_usage():
     """Najtańsze zapytanie do Claude Code (haiku, bez zapisu sesji) tylko po to, by odczytać aktualne limity."""
@@ -1034,9 +1074,7 @@ def place_pick():
     if not (pick_win and pick_win.winfo_exists()):
         return
     px, py = chat_target()
-    off = int((1 - chat_k) * 18)
-    pick_win.geometry(f"+{px + CHAT_BW - 24 - pick_dim[0] + 6}+{py + off + CHAT_BH - 62 - pick_dim[1] - 12}")
-    pick_win.attributes("-alpha", max(0.05, chat_k))
+    move_win(pick_win, px + CHAT_BW - 24 - pick_dim[0] + 6, py + glide(chat_k) + CHAT_BH - 62 - pick_dim[1] - 12, chat_k)
 
 def pick_model(e):
     """Menu wyboru modelu pod prawym dolnym rogiem okna rozmowy: lista dla aktualnego trybu (Claude Code / Ollama)."""
@@ -1114,16 +1152,16 @@ chat_k, chat_closing = 0.0, False  # postęp animacji 0..1 i czy właśnie się 
 def chat_target():
     """Gdzie ma być dymek: nad duszkiem, ogonek celuje w niego (dymek jest pod nim, gdy brak miejsca nad)."""
     tail = CHAT_TR * CHAT_P
-    px = max(wa.l, min(x + W // 2 - CHAT_BW + 40, wa.r - CHAT_BW - CHAT_SH))
-    py = max(wa.t, y - CHAT_BH - tail - CHAT_SH + 6)
+    px = max(wa.l, min(vis[0] + W // 2 - CHAT_BW + 40, wa.r - CHAT_BW - CHAT_SH))
+    py = max(wa.t, vis[1] - CHAT_BH - tail - CHAT_SH + 6)
     return px, py
 
-def place_chat():
+def place_chat(dt):
     """Co klatkę: dymek jedzie za duszkiem, wsuwa się w górę i pojawia (albo znika przy zamykaniu)."""
     global chat, chat_k, chat_log, chat_hdr
     if not chat or not chat.winfo_exists():
         return
-    chat_k = max(0.0, chat_k - 0.2) if chat_closing else min(1.0, chat_k + 0.2)
+    chat_k = max(0.0, chat_k - dt / .25) if chat_closing else min(1.0, chat_k + dt / .25)
     if chat_closing and chat_k <= 0:
         close_pick()
         close_usage()
@@ -1131,12 +1169,9 @@ def place_chat():
         chat, chat_hdr = None, None
         return
     px, py = chat_target()
-    off = int((1 - chat_k) * 18)  # wsuwa się z dołu
-    chat.geometry(f"+{px}+{py + off}")
-    chat.attributes("-alpha", max(0.05, chat_k))
+    move_win(chat, px, py + glide(chat_k), chat_k)  # wsuwa się z dołu
     place_pick()
     place_usage()
-    draw_think()
 
 def toggle_chat():
     global chat, chat_log, chat_hdr, chat_sel, chat_closing, chat_k
@@ -1763,16 +1798,18 @@ def hotkeys():
     esc_prev = esc
 
 def tick():
-    global x, y, step, blink, party_t, idle, splat, walking, shown, frm, sq_v
+    """Jeden krok logiki (60 ms); obraz między krokami dorysowuje show()."""
+    global x, y, step, blink, party_t, idle, splat, walking, frm, sq_v, lap, trouble, gaze, impact, slip, last_at, carried, land
     step += 1
-    frm, walking = (x, y), False
-    global was_problem
+    frm, walking, carried = (x, y), False, 0
     pr = problem()
-    if pr and not was_problem:
+    if pr and not trouble:
         sfx("worried")
-    was_problem = pr
+    trouble = pr
     if lap == 5 and step % 5 == 0 and random.random() < .7:
         sfx("key")
+    if impact:  # obraz właśnie doleciał do podłogi
+        sq_v, impact = sq_v - impact, 0.0
     if splat:
         splat[1] -= 1
         if splat[1] <= 0 or mode == "drag":
@@ -1785,50 +1822,85 @@ def tick():
         if party_t == 48:
             fire()
     confetti_step()
-    if not hidden:
-        rows = None
-        if mode == "drag":
-            rows = hang_step() if hang_grab else flail()
-        elif mode == "ride":
-            p = wt.POINT()
-            u32.GetCursorPos(ctypes.byref(p))
-            x, y = p.x - W // 2, p.y - H - 2
-        elif mode == "air":
-            air_step()
-            rows = flail()
-        elif mode == "walk" and setup_pos:  # okno ustawień: siedzi na jego krawędzi i macha
-            x, y = setup_pos
-            idle = "wave"
-        elif mode == "walk":
-            walking = walk_step()
-            if walking and step % 4 == 3:  # noga właśnie staje
-                sfx("step2" if (step // 4) % 2 else "step", low=True)
-        blink = blink - 1 if blink else (2 if random.random() < 0.02 else 0)
-        shown = rows or pose(walking)
-        show(.5)
-        place_bubble()
-        place_chat()
-    root.after(30, tween)
+    hang_step()
+    if hidden:
+        return
+    if mode == "air":
+        air_step()
+    elif mode == "walk" and setup_pos:  # okno ustawień: siedzi na jego krawędzi i macha
+        x, y = setup_pos
+        idle, land = "wave", max(land - 1, 0)
+    elif mode == "walk":
+        walking = walk_step()
+        if walking and step % 4 == 0:  # noga właśnie staje
+            sfx("step2" if (step // 4) % 2 else "step", low=True)
+    if (busy() or thinking) and mode in ("walk", "sit"):
+        lap = min(lap + 1, 5)
+    elif lap:
+        lap -= 1
+    blink = blink - 1 if blink else (2 if random.random() < 0.02 else 0)
+    gaze = cursor_look()
+    if mode not in ("drag", "ride") and not carried and abs(x - frm[0]) + abs(y - frm[1]) > 120:  # przeskok w inne miejsce: szybko tam wjeżdża zamiast znikać
+        slip = [vis[0] - x, vis[1] - y]
+        frm = last_at = (x, y)
+    draw_think()
 
-frm, shown = (x, y), None  # pozycja z poprzedniego kroku i ostatnia poza
+frm = vis = last_at = (x, y)  # miejsce z poprzedniego kroku, miejsce na ekranie i cel z poprzedniej klatki
+slip, was_mode = [0.0, 0.0], mode  # o ile obraz jest jeszcze za celem
+carried = 0  # o ile px okno pod duszkiem przewiozło go w tym kroku
 
-def show(f):
-    """Klatka pośrednia (f=.5) albo końcowa (f=1) bieżącego kroku: krok trwa 60 ms, a obraz odświeża się co 30."""
-    motion(step - 1 + f)
-    far = mode in ("drag", "ride") or abs(x - frm[0]) + abs(y - frm[1]) > 120 or splat and splat[1] == SPLAT_T  # za kursorem, przy przeskoku i w chwili plasku bez wygładzania
-    place_root(*((x, y) if far else (round(frm[0] + (x - frm[0]) * f), round(frm[1] + (y - frm[1]) * f))))
-    draw(shown, 1 - f)
+def show(f, dt):
+    """Rysuje chwilę f (0..1) między poprzednim a bieżącym krokiem; dt = sekundy od ostatniej klatki. Zwraca, czy coś się ruszyło."""
+    global x, y, frm, last_at, slip, was_mode
+    if mode == "ride":  # kursor czytany co klatkę
+        p = wt.POINT()
+        u32.GetCursorPos(ctypes.byref(p))
+        x, y = frm = p.x - W // 2, p.y - H - 2
+    tx, ty = (x, y) if mode == "drag" else (frm[0] + (x - frm[0]) * f, frm[1] + (y - frm[1]) * f)
+    if mode == "drag":
+        slip = [0.0, 0.0]
+    elif mode == "ride" and was_mode != "ride":
+        slip = [vis[0] - tx, vis[1] - ty]
+    elif mode == "walk" and step != hit and not carried:  # miękko rusza, staje i zawraca; dolot i jazda z oknem bez opóźnienia
+        slip[0] -= tx - last_at[0]
+    was_mode, last_at = mode, (tx, ty)
+    k = math.exp(-dt / (.15 if setup_pos else .07 if mode == "walk" else .04))
+    slip = [slip[0] * k, slip[1] * k]
+    before, tt = vis, step - 1 + f
+    motion(tt, dt)
+    settle(tt, dt)
+    place_root(round(tx + slip[0]), round(ty + slip[1]))
+    moved = draw(tt, f)
+    place_bubble(dt)
+    place_chat(dt)
+    return moved or vis != before or 0 < chat_k < 1 or 0 < bub_k < 1
 
-def tween():
-    if not hidden and shown:
-        show(1)
-    root.after(30, tick)
+STEP = .06
+step_at = frame_at = time.perf_counter()
+still = 0  # ile ostatnich klatek nic się nie ruszyło
 
-hang_grab, hang_ang, hang_v, last_cx, last_cv = False, 0.0, 0.0, None, 0.0  # wahadło: chwyt przy boku, kąt (rad), prędkość
+def frame():
+    """Pętla obrazu: ok. 60 klatek na sekundę; ok. 30, gdy duszek śpi albo od 8 klatek nic się nie ruszyło (oszczędza CPU)."""
+    global step_at, frame_at, still
+    now = time.perf_counter()
+    dt, frame_at = min(now - frame_at, .05), now  # dłuższy krok rozhuśtałby sprężynę z motion()
+    if now - step_at > .3:  # po przycięciu albo uśpieniu komputera nie nadrabia zaległych kroków
+        step_at = now - STEP
+    while now - step_at >= STEP:
+        step_at += STEP
+        tick()
+    still = 0 if not hidden and show((now - step_at) / STEP, dt) else still + 1
+    root.after(30 if still > 7 or art.get("sleep") == 1 else 12, frame)  # zegar Windows chodzi co ok. 16 ms, więc 12 daje równe 16
+
+hang_grab, hang_ang, hang_prev, hang_v, last_cx, last_cv = False, 0.0, 0.0, 0.0, None, 0.0  # wahadło: chwyt przy boku, kąt (rad) teraz i krok temu, prędkość
 
 def hang_step():
-    """Duszek zwisa z punktu chwytu: środek ciężkości dąży pod chwyt, a ruch myszy go kołysze."""
-    global hang_ang, hang_v, last_cx, last_cv
+    """Duszek zwisa z punktu chwytu: środek ciężkości dąży pod chwyt, a ruch myszy go kołysze. Puszczony wraca do pionu."""
+    global hang_ang, hang_prev, hang_v, last_cx, last_cv
+    hang_prev = hang_ang
+    if not (mode == "drag" and hang_grab):
+        hang_ang = hang_ang * .55 if abs(hang_ang) > .02 else 0.0
+        return
     cx = x + grab[0]  # pozycja kursora w poziomie
     if last_cx is None:
         last_cx = cx
@@ -1840,13 +1912,13 @@ def hang_step():
     rest = math.atan2(com_x - grab[0], com_y - grab[1])
     hang_v += -0.12 * (hang_ang - rest) - 0.15 * hang_v - 0.012 * ca
     hang_ang += hang_v
-    return stack(body(0, ("up", "up"), not blink), LEGS[(step // 8) % 2])
 
 geo_last = None
 
 def place_root(px, py):
     """Ustawia okno tak, żeby sprite stał w punkcie (px, py) ekranu."""
-    global geo_last
+    global geo_last, vis
+    vis = (px, py)
     geo = f"+{px - PAD}+{py - PAD}"
     if geo != geo_last:  # przesuwanie okna tylko gdy naprawdę się zmieniło (mniej migania)
         root.geometry(geo)
@@ -1886,46 +1958,21 @@ def fire():
 
 def confetti_step():
     for p in confetti:
-        p[0] += p[2]
-        p[1] += p[3]
         p[3] += 1.4  # grawitacja
         p[2] *= 0.9  # opór powietrza
+        p[0] += p[2]
+        p[1] += p[3]
         p[5] -= 1
     confetti[:] = [p for p in confetti if p[5] > 0]
 
-def party_pose():
-    """Duszek trzyma stożek (łapka w górze); po strzale obie łapki w górze i podskakuje."""
-    hold = party_t > 48
-    arms = ("side", "up") if hold else ("up", "up")
-    rows = [list("." * 14) for _ in range(5)]
-    rows += [list(r) for r in stack(body(1 if hold else 0, arms, not blink), LEGS[(step // 4) % 2])]
-    if not hold:  # minka po strzale ze szkicu: blokowe oczy z uskokiem i szeroki uśmiech z podniesionymi kącikami
-        def put(j, i, ch):
-            rows[6 + j][i] = ch  # wiersz ciała j leży w klatce 15-wierszowej o 6 niżej
-        for j in (2, 3):
-            for i in (3, 10):
-                put(j, i, "X")  # zetrzyj zwykłe oczy
-        for j, i in ((1, 4), (1, 9), (2, 3), (2, 5), (2, 8), (2, 10)):  # oczy-łuki "^ ^": szczyt w wierszu 1, nóżki w 2
-            put(j, i, "K")
-        for i in (3, 4, 9, 10):
-            put(3, i, "P")  # rumieńce pod zewnętrznymi nóżkami oczu
-        for i in (5, 8):
-            put(4, i, "K")  # kąciki małego uśmiechu: tuż nad końcami kreski, ale poza nią
-        for i in (6, 7):
-            put(5, i, "K")  # dolna kreska; wiersz 6 zostaje pomarańczowy, żeby ciało miało dół
-    for (j, i), ch in CONE.items():
-        rows[j][i] = ch
-    if 42 < party_t <= 48:  # dymek po strzale
-        for i in (10, 11, 12):
-            rows[1][i] = "W"
-    return rows
-
 def press(e):
-    global mode, grab, trail, perch, hang_grab, hang_ang, hang_v, last_cx, last_cv
+    global mode, grab, trail, perch, hang_grab, hang_ang, hang_prev, hang_v, last_cx, last_cv, x, y, land
+    x, y = vis  # obraz bywa kilka pikseli za celem, a chwyt liczy się od obrazu
+    land = 0
     mode, grab, perch = "drag", (e.x - PAD, e.y - PAD), None
     sfx("grab")
     hang_grab = not W * 0.3 <= grab[0] <= W * 0.7  # chwyt blisko boku -> zwisa
-    hang_ang = hang_v = last_cv = 0.0
+    hang_ang = hang_prev = hang_v = last_cv = 0.0
     last_cx = None
     trail = [(e.time / 1000, e.x_root, e.y_root)]  # czas zdarzenia, nie obsługi: odporne na przycięcia
 
@@ -1940,10 +1987,12 @@ def move(e):
     place_root(x, y)
 
 def release(e):
-    global mode, vx, vy, hang_grab, hang_ang, idle
+    global mode, vx, vy, hang_grab, idle, frm, last_at, step_at
     if mode != "drag":
         return
-    hang_grab, hang_ang = False, 0.0
+    hang_grab = False
+    frm = last_at = (x, y)
+    step_at = time.perf_counter() - STEP  # następny krok od razu, żeby rzut nie zaczynał się od postoju
     if e.state & 0x1:      # Shift: siedzi tam, gdzie puścisz
         mode, idle = "sit", None
     elif e.state & 0x4:    # Ctrl: wisi
@@ -2070,7 +2119,6 @@ def open_setup():
             for slot in WEAR if k == "rnd" else (k,):
                 items = list(WEAR[slot][2])
                 outfit[slot] = random.choice(items) if k == "rnd" else items[(items.index(outfit[slot]) + int(v)) % len(items)]
-            paint()
             sfx("pop")
         save_cfg()
         build_menu()
@@ -2092,5 +2140,5 @@ if first_run:
     open_setup()
 else:
     greet()
-tick()
+frame()
 root.mainloop()

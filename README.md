@@ -2,7 +2,7 @@
 
 ![Clawd w różnych strojach: chodzi, tańczy, skacze, czaruje, pracuje przy laptopie, śpi, strzela konfetti i pokazuje znak zapytania](img/clawd.gif)
 
-Pomarańczowy pikselowy stworek na pulpit Windows. Chodzi po ekranie i po wszystkich monitorach, siada na górnych krawędziach okien i jeździ razem z nimi. Można go rzucać myszką. Kiedy pracuje Claude Code, siada bokiem i stuka w laptopa.
+Pomarańczowy pikselowy stworek na pulpit Windows. Chodzi po ekranie i po wszystkich monitorach, siada na górnych krawędziach okien i jeździ razem z nimi. Można go rzucać myszką. Kiedy pracuje Claude Code, siada bokiem i stuka w laptopa. Wszystkie ruchy są płynne, w około 60 klatkach na sekundę.
 
 Ma też AI: czat, głos, słuchanie i sterowanie komputerem.
 
